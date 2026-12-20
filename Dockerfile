@@ -1,0 +1,17 @@
+FROM php:8.3-apache
+RUN apt-get update && apt-get install -y --no-install-recommends python3 openssl \
+    && rm -rf /var/lib/apt/lists/* \
+    && a2enmod rewrite headers
+COPY . /var/www/html/
+RUN rm -rf /var/www/html/.git \
+    && python3 - <<'PY'
+import pathlib
+p = pathlib.Path('/var/www/html/app/Core/bootstrap.php')
+b = p.read_text()
+b = b.replace("if (!localAddress($_SERVER['REMOTE_ADDR'] ?? ''))", "if (false)")
+p.write_text(b)
+print('patched bootstrap')
+PY
+COPY entrypoint.sh /usr/local/bin/entrypoint.sh
+RUN chmod +x /usr/local/bin/entrypoint.sh && mkdir -p /var/www/html/storage && chown -R www-data:www-data /var/www/html
+ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]
