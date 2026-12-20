@@ -9,6 +9,8 @@ import pathlib
 p = pathlib.Path('/var/www/html/app/Core/bootstrap.php')
 b = p.read_text()
 b = b.replace("if (!localAddress($_SERVER['REMOTE_ADDR'] ?? ''))", "if (false)")
+b = b.replace("return !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off';",
+              "return (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') || (($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https');")
 p.write_text(b)
 print('patched bootstrap')
 PY
