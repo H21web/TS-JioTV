@@ -62,7 +62,8 @@ function removePlayer() {
 async function useFallback() {
     removePlayer();
     if (!sources.hls) {
-        unavailable(0, null, 'JW Player is required for this Widevine stream.');
+        unavailable(0, null, 'This channel is Widevine-only and the JW Player library could not load. '
+            + 'Check ad-blocking/private DNS or try another browser/network.');
         return;
     }
     format.parentElement.hidden = true;
