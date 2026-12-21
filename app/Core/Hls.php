@@ -30,14 +30,14 @@ function mediaLink(string $url, string $kind, array $context, array $account): s
     if (!mediaUrlAllowed($url)) {
         fail(502, 'Unsupported media host.');
     }
-    // Direct mode: segments, keys and DASH segments go straight to the CDN
-    // from the viewer's IP. Playlists/manifests still relay so they can be
-    // rewritten and CDN cookies rotated. Sony channels keep relaying because
-    // their key/segment requests need account headers a browser cannot set.
-    if (in_array($kind, ['segment', 'key', 'dash-segment'], true)
-        && !setting('proxy') && !$context['sony']) {
+    // Direct mode: every kind (master/variant playlists, DASH manifest,
+    // segments and keys) goes straight to the CDN from the viewer's IP.
+    // Relaying even the master playlist fails when the CDN blocks the
+    // datacenter IP. Sony channels keep relaying because their requests
+    // need account headers a browser cannot set.
+    if (!setting('proxy') && !$context['sony']) {
         $cookie = $context['cookie'];
-        if ($cookie && !str_contains($url, '__hdnea')) {
+        if ($cookie && str_starts_with($cookie, '__hdnea') && !str_contains($url, '__hdnea')) {
             $url .= (str_contains($url, '?') ? '&' : '?') . $cookie;
         }
         return $url;

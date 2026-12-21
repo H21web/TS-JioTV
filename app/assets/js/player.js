@@ -59,7 +59,40 @@ function removePlayer() {
     fallback = null;
 }
 
-async function useFallback() {
+function directHlsToken() {
+    try {
+        const url = new URL(sources.hls, location.href);
+        return [...url.searchParams].find(([name]) => name.startsWith('__hdnea')) || null;
+    } catch {
+        return null;
+    }
+}
+
+function isDirectHls() {
+    try {
+        return new URL(sources.hls, location.href).origin !== location.origin;
+    } catch {
+        return false;
+    }
+}
+
+function withDirectToken(url, token) {
+    if (!token) return null;
+    let target;
+    try {
+        target = new URL(url, location.href);
+    } catch {
+        return null;
+    }
+    if (target.protocol !== 'https:' || !target.hostname.endsWith('.jio.com')
+        || [...target.searchParams.keys()].some(name => name.startsWith('__hdnea'))) {
+        return null;
+    }
+    target.searchParams.set(token[0], token[1]);
+    return target.href;
+}
+
+async function useFallback(notice = '') {
     removePlayer();
     if (!sources.hls) {
         unavailable(0, null, 'This channel is Widevine-only and the JW Player library could not load. '
@@ -70,16 +103,33 @@ async function useFallback() {
     const container = find('#myElement');
     if (container) container.hidden = true;
     video.hidden = false;
-    statusLine.textContent = 'Using the backup HLS player.';
-    if (video.canPlayType('application/vnd.apple.mpegurl')) {
+    statusLine.textContent = notice || (isDirectHls() ? 'Using the direct HLS player.' : 'Using the backup HLS player.');
+    const token = directHlsToken();
+    if (!token && video.canPlayType('application/vnd.apple.mpegurl')) {
         video.onerror = () => unavailable();
         video.src = sources.hls;
         return;
     }
     try {
         await loadScript(root + 'app/assets/vendor/hls.min.js');
-        if (!window.Hls?.isSupported()) throw new Error('HLS unsupported');
-        fallback = new Hls({ enableWorker: true });
+        if (!window.Hls?.isSupported()) {
+            if (!video.canPlayType('application/vnd.apple.mpegurl')) throw new Error('HLS unsupported');
+            video.onerror = () => unavailable();
+            video.src = sources.hls;
+            return;
+        }
+        // The direct master playlist carries the Akamai token in its query
+        // string, but variant/segment/key URLs inside it usually do not, and
+        // the browser will not send the CDN cookie cross-site. Append the
+        // token to every Jio CDN request hls.js makes.
+        fallback = new Hls({
+            enableWorker: true,
+            xhrSetup: (xhr, url) => {
+                const target = withDirectToken(url, token);
+                if (target) xhr.open('GET', target, true);
+            },
+            fetchSetup: (context, init) => new Request(withDirectToken(context.url, token) || context.url, init),
+        });
         fallback.on(Hls.Events.ERROR, (_, data) => {
             if (!data.fatal) return;
             removePlayer();
@@ -109,6 +159,14 @@ async function useFallback() {
 }
 
 function setupJW(mode, notice = '') {
+    // JW Player exposes no request hook to propagate the CDN token from a
+    // direct master playlist to variant/segment/key requests; hls.js does
+    // (xhrSetup/fetchSetup in useFallback), so direct HLS goes there.
+    if (mode === 'hls' && isDirectHls()) {
+        format.value = 'hls';
+        useFallback(notice);
+        return;
+    }
     const position = player?.getPosition?.();
     const muted = player?.getMute?.() ?? false;
     removePlayer();
